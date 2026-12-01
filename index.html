@@ -491,6 +491,7 @@ body{background:linear-gradient(180deg,#dceaf7 0%,#f4f7fb 44%,#eaf0f6 100%);colo
    <nav class="admin-tabs" aria-label="Инструменты редактора">
     <button class="active" data-admin-tab="content">✎ Редактор главной</button>
     <button data-admin-tab="pages">▧ Все страницы</button>
+    <button data-admin-tab="documents">▤ Документы</button>
     <button data-admin-tab="news">▤ Новости</button>
     <button data-admin-tab="roles">♙ Роли участников</button>
     <button data-admin-tab="images">▧ Фотографии</button>
@@ -517,6 +518,20 @@ body{background:linear-gradient(180deg,#dceaf7 0%,#f4f7fb 44%,#eaf0f6 100%);colo
      <div class="admin-warning">Текстовые правки сохраняются в Supabase и становятся видны всем посетителям после настройки SQL.</div>
      <div class="admin-actions"><button class="admin-primary" id="visualEditToggle" onclick="toggleVisualEdit()">Включить визуальное редактирование</button><button class="admin-secondary" onclick="saveVisualEdits()">Сохранить текст</button><button class="admin-secondary" onclick="resetVisualEdits()">Сбросить текстовые правки</button></div>
      <p class="admin-help" id="visualEditStatus" aria-live="polite">Режим редактирования выключен.</p>
+    </section>
+    <section class="admin-view" id="admin-documents-view" hidden>
+     <h3>Редактор документов</h3>
+     <p class="admin-help">Здесь можно добавлять полный текст Конституции и других документов. Выбери документ, внеси текст и поставь статус «Опубликовано», чтобы посетители могли его прочитать.</p>
+     <div class="admin-warning">Для общей публикации нужен доступ к таблице portal_editor_state в Supabase. Если сохранение не удалось, сайт сообщит об этом; локальное сохранение не означает публикацию для всех.</div>
+     <div class="admin-form">
+      <div class="admin-field"><label for="legalDocSelect">Документ</label><select id="legalDocSelect" onchange="loadLegalDocEditor()"><option value="constitution">Конституция Остбалтийской Республики</option><option value="law-government">Закон о государственном устройстве</option><option value="law-cabinet">Закон о Кабинете министров</option><option value="appeals-regulation">Положение о порядке рассмотрения обращений</option></select></div>
+      <div class="admin-field"><label for="legalDocType">Вид документа</label><input id="legalDocType" value="Конституция"></div>
+      <div class="admin-field full"><label for="legalDocTitle">Название документа</label><input id="legalDocTitle" value="Конституция Остбалтийской Республики"></div>
+      <div class="admin-field"><label for="legalDocStatus">Статус</label><select id="legalDocStatus"><option value="unpublished">Не опубликовано</option><option value="draft">Черновик</option><option value="published">Опубликовано</option></select></div>
+      <div class="admin-field full"><label for="legalDocText">Полный текст документа</label><textarea id="legalDocText" rows="18" style="min-height:320px" placeholder="Вставь сюда полный текст Конституции. Можно использовать обычные абзацы и заголовки."></textarea></div>
+     </div>
+     <div class="admin-actions"><button class="admin-primary" onclick="saveLegalDocEditor()">Сохранить документ</button><button class="admin-secondary" onclick="previewLegalDocEditor()">Предпросмотр</button><button class="admin-secondary" onclick="loadLegalDocEditor()">Отменить несохранённые изменения</button></div>
+     <p class="admin-help" id="legalDocEditorStatus" aria-live="polite">Выбери документ и добавь его текст.</p>
     </section>
     <section class="admin-view" id="admin-news-view" hidden>
      <h3>Публикация новости</h3><p class="admin-help">Добавляй RP-новости в общую ленту портала. После настройки SQL публикации будут видны всем посетителям.</p>
@@ -705,8 +720,8 @@ function hasPortalRole(minimum){
 }
 function canOpenAdminTab(tab){
  if(currentPortalRole==='moderator') return ['news','pages'].includes(tab);
- if(currentPortalRole==='administrator') return ['content','pages','news','images','backup','design','builder','inspector','sitepages','history'].includes(tab);
- if(currentPortalRole==='creator') return ['content','pages','news','roles','images','backup','design','builder','inspector','sitepages','history'].includes(tab);
+ if(currentPortalRole==='administrator') return ['content','pages','documents','news','images','backup','design','builder','inspector','sitepages','history'].includes(tab);
+ if(currentPortalRole==='creator') return ['content','pages','documents','news','roles','images','backup','design','builder','inspector','sitepages','history'].includes(tab);
  return false;
 }
 function applyRoleAccess(){
@@ -835,7 +850,7 @@ function openAdminPanel(){
  if(!['moderator','administrator','creator'].includes(currentPortalRole)){toast('Инструменты доступны только модераторам и администрации');return;}
  const panel=document.getElementById('adminPanel');panel.classList.add('open');panel.setAttribute('aria-hidden','false');
  loadAdminFields();renderAdminNews();renderAdminRoles();
- selectAdminTab(currentPortalRole==='moderator'?'news':'content');
+ selectAdminTab(currentPortalRole==='moderator'?'news':'content');loadLegalDocEditor();
 }
 function closeAdminPanel(){const panel=document.getElementById('adminPanel');panel.classList.remove('open');panel.setAttribute('aria-hidden','true');}
 document.getElementById('adminPanel')?.addEventListener('click',e=>{if(e.target.id==='adminPanel')closeAdminPanel();});
@@ -1178,7 +1193,7 @@ main.wrap{width:calc(100% - 24px)!important;max-width:100%!important}
 <script>
 /* Full visual editor: safe data-driven site customization */
 const EDITOR_CONFIG_KEY='ostbaltia_full_editor_config_v1';
-let editorConfig={design:{},blocks:[],pages:[],elementEdits:[]};
+let editorConfig={design:{},blocks:[],pages:[],elementEdits:[],documents:{}};
 let pickedElement=null,elementPickerOn=false;
 function editorLoadLocal(){try{const x=JSON.parse(localStorage.getItem(EDITOR_CONFIG_KEY)||'{}');editorConfig={...editorConfig,...x,design:{...editorConfig.design,...(x.design||{})}}}catch(e){}applyEditorDesign(false);applyEditorElementEdits();renderEditorBlocks();renderEditorPages();renderEditorHistory()}
 function editorSnapshot(){return JSON.parse(JSON.stringify(editorConfig))}
@@ -1210,7 +1225,7 @@ function editorInitFields(){applyEditorDesignFromStored();document.getElementByI
 const oldSelectAdminTab=selectAdminTab;selectAdminTab=function(tab){oldSelectAdminTab(tab);if(tab==='builder')renderEditorBlocks();if(tab==='sitepages')renderEditorPages();if(tab==='history')renderEditorHistory();if(tab==='design')applyEditorDesignFromStored()};
 editorLoadLocal();editorInitFields();applyEditorBlocks();
 async function loadEditorConfigCloud(){if(!supabaseClient)return;try{const {data,error}=await supabaseClient.from('portal_editor_state').select('config').eq('id','main').maybeSingle();if(!error&&data?.config){editorConfig={...editorConfig,...data.config};localStorage.setItem(EDITOR_CONFIG_KEY,JSON.stringify(editorConfig));editorLoadLocal();applyEditorDesignFromStored();applyEditorBlocks()}}catch(e){}}
-loadEditorConfigCloud();
+loadEditorConfigCloud().then(()=>{document.querySelectorAll('#law-laws .doc,#docList .doc').forEach(row=>{const pill=row.querySelector('.pill');if(!pill)return;const id=legalDocIdFromTitle(row.querySelector('strong')?.textContent||''),doc=(editorConfig.documents||{})[id],published=doc?.status==='published'&&String(doc.text||'').trim();pill.textContent=published?'Опубликовано':(doc?.status==='draft'?'Черновик':'Не опубликовано');pill.classList.toggle('unpublished',!published);});});
 
 // Navigation reliability patch: handle submenu clicks through delegation.
 document.addEventListener('click', function(event){
@@ -1235,14 +1250,61 @@ document.addEventListener('click', function(event){
 
 
 // Document reader: every legal register entry opens a readable document view.
+function legalDocIdFromTitle(title){
+ const clean=String(title||'').trim().toLocaleLowerCase('ru');
+ const docs=editorConfig?.documents||{};
+ for(const [id,doc] of Object.entries(docs)){if(String(doc.title||'').trim().toLocaleLowerCase('ru')===clean)return id;}
+ if(clean.includes('конституц'))return 'constitution';
+ if(clean.includes('государственн'))return 'law-government';
+ if(clean.includes('кабинет'))return 'law-cabinet';
+ if(clean.includes('обращен'))return 'appeals-regulation';
+ return '';
+}
 function openLegalDocument(title, type, status){
- const modal=document.getElementById('legalReader');
- if(!modal)return;
- document.getElementById('legalReaderTitle').textContent=title||'Документ';
- document.getElementById('legalReaderType').textContent=type||'Документ';
- document.getElementById('legalReaderStatus').textContent=status||'Не опубликовано';
- document.getElementById('legalReaderBody').textContent='Полный текст этого документа пока не опубликован.\n\nДокумент зарегистрирован в перечне материалов ролевого проекта. После добавления текста через редактор он будет доступен для чтения здесь.';
- modal.classList.add('open'); document.body.style.overflow='hidden';
+ const modal=document.getElementById('legalReader');if(!modal)return;
+ const id=legalDocIdFromTitle(title),doc=(editorConfig?.documents||{})[id];
+ const published=doc?.status==='published'&&String(doc.text||'').trim();
+ document.getElementById('legalReaderTitle').textContent=doc?.title||title||'Документ';
+ document.getElementById('legalReaderType').textContent=doc?.type||type||'Документ';
+ document.getElementById('legalReaderStatus').textContent=published?'Опубликовано':(doc?.status==='draft'?'Черновик':'Не опубликовано');
+ document.getElementById('legalReaderBody').textContent=published?doc.text:'Полный текст этого документа пока не опубликован.\n\nДокумент зарегистрирован в перечне материалов ролевого проекта. После публикации его полный текст появится здесь.';
+ modal.classList.add('open');document.body.style.overflow='hidden';
+}
+function loadLegalDocEditor(){
+ const id=document.getElementById('legalDocSelect')?.value||'constitution',doc=(editorConfig.documents||{})[id]||{};
+ const defaults={'constitution':['Конституция Остбалтийской Республики','Конституция'],'law-government':['Закон о государственном устройстве','Закон'],'law-cabinet':['Закон о Кабинете министров','Закон'],'appeals-regulation':['Положение о порядке рассмотрения обращений','Положение']};
+ const d=defaults[id]||['Документ','Документ'];
+ document.getElementById('legalDocTitle').value=doc.title||d[0];
+ document.getElementById('legalDocType').value=doc.type||d[1];
+ document.getElementById('legalDocStatus').value=doc.status||'unpublished';
+ document.getElementById('legalDocText').value=doc.text||'';
+ document.getElementById('legalDocEditorStatus').textContent=doc.updatedAt?'Последнее сохранение: '+new Date(doc.updatedAt).toLocaleString('ru-RU'):'Для этого документа ещё нет сохранённого текста.';
+}
+async function saveLegalDocEditor(){
+ if(!requirePortalRole('administrator'))return;
+ const id=document.getElementById('legalDocSelect').value,title=document.getElementById('legalDocTitle').value.trim(),type=document.getElementById('legalDocType').value.trim(),textValue=document.getElementById('legalDocText').value.trim(),status=document.getElementById('legalDocStatus').value;
+ if(!title){toast('Укажи название документа');return;}
+ if(status==='published'&&!textValue){toast('Нельзя опубликовать пустой документ — добавь текст');return;}
+ editorRemember();editorConfig.documents=editorConfig.documents||{};editorConfig.documents[id]={title,type,text:textValue,status,updatedAt:new Date().toISOString()};
+ try{localStorage.setItem(EDITOR_CONFIG_KEY,JSON.stringify(editorConfig));}catch(e){}
+ if(!supabaseClient){document.getElementById('legalDocEditorStatus').textContent='Сохранено только на этом устройстве: Supabase не подключён.';toast('Сохранено локально, но не опубликовано для посетителей');return;}
+ try{
+  const {data:{user}}=await supabaseClient.auth.getUser();
+  const {error}=await supabaseClient.from('portal_editor_state').upsert({id:'main',config:editorConfig,updated_by:user?.id,updated_at:new Date().toISOString()},{onConflict:'id'});
+  if(error){document.getElementById('legalDocEditorStatus').textContent='Не удалось опубликовать на сервере: '+error.message;toast('Ошибка серверного сохранения документа');return;}
+  document.getElementById('legalDocEditorStatus').textContent='Документ сохранён на сервере. Статус: '+(status==='published'?'Опубликовано':status==='draft'?'Черновик':'Не опубликовано')+'.';
+  toast(status==='published'?'Документ опубликован для посетителей':'Документ сохранён');
+ }catch(e){document.getElementById('legalDocEditorStatus').textContent='Ошибка сохранения: '+(e.message||e);toast('Не удалось сохранить документ');}
+}
+function previewLegalDocEditor(){
+ const title=document.getElementById('legalDocTitle').value.trim()||'Документ';
+ const type=document.getElementById('legalDocType').value.trim()||'Документ';
+ const textValue=document.getElementById('legalDocText').value.trim();
+ document.getElementById('legalReaderTitle').textContent=title;
+ document.getElementById('legalReaderType').textContent=type;
+ document.getElementById('legalReaderStatus').textContent='Предпросмотр';
+ document.getElementById('legalReaderBody').textContent=textValue||'Текст пока не введён.';
+ document.getElementById('legalReader').classList.add('open');document.body.style.overflow='hidden';
 }
 function closeLegalDocument(){const modal=document.getElementById('legalReader');if(modal)modal.classList.remove('open');document.body.style.overflow='';}
 document.addEventListener('click',function(e){
@@ -1256,7 +1318,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')closeLegalDo
 document.querySelectorAll('#law-laws .doc,#docList .doc').forEach(row=>{
  row.classList.add('legal-doc');
  const pill=row.querySelector('.pill');
- if(pill){pill.textContent='Не опубликовано';pill.classList.add('unpublished');}
+ if(pill){const id=legalDocIdFromTitle(row.querySelector('strong')?.textContent||'');const doc=(editorConfig.documents||{})[id];const isPublished=doc?.status==='published'&&String(doc.text||'').trim();pill.textContent=isPublished?'Опубликовано':(doc?.status==='draft'?'Черновик':'Не опубликовано');pill.classList.toggle('unpublished',!isPublished);}
  if(!row.querySelector('.doc-open')){const b=document.createElement('button');b.type='button';b.className='doc-open';b.textContent='Открыть';row.append(b);}
 });
 </script>
